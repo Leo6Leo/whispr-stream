@@ -293,9 +293,6 @@ struct TriggerShortcut: Codable, Equatable, Hashable {
             guard (1...24).contains(number) else {
                 throw TriggerShortcutValidationError.invalidStoredShortcut
             }
-            if shortcut.modifiers.isEmpty, !(13...24).contains(number) {
-                throw TriggerShortcutValidationError.ordinaryKeyRequiresModifier
-            }
         case let .printable(label):
             guard label.count == 1, shortcut.modifiers.isEmpty == false else {
                 throw shortcut.modifiers.isEmpty

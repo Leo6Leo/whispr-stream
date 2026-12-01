@@ -107,7 +107,7 @@ struct TriggerShortcutRecorderSheet: View {
                     Text(candidate.map(\.compactDisplay) ?? "Press your desired shortcut")
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
                         .foregroundStyle(candidate == nil ? .secondary : Color.primary)
-                    Text(candidate?.spokenDisplay ?? "Use a modifier with a key, or F13–F24 by itself.")
+                    Text(candidate?.spokenDisplay ?? "Use a modifier with a key, or an F1–F24 key by itself.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

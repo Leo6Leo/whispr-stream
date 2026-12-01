@@ -18,7 +18,7 @@ WhisprStream is an open-source macOS dictation app that types at your cursor whi
 - Multilingual dictation: switch languages mid-sentence, without being limited to Chinese and English—or to two languages at a time
 - Custom vocabulary for names, technical terms, and jargon
 - Voice shortcuts that expand a spoken phrase into a URL, signature, address, reusable reply, or any text you type often
-- A configurable recording shortcut, including custom modifier chords and F13–F24
+- A configurable recording shortcut, including custom modifier chords and F1–F24
 - Non-streaming models can still produce a live preview: WhisprStream repeatedly re-reads the growing utterance and settles the stable words
 - No account, server, or audio upload
 
@@ -86,7 +86,7 @@ Source builds use the prepared local development engine and show **Development e
 WHISPR_TEST_FIRST_RUN=1 WhisprStream.app/Contents/MacOS/WhisprStream
 ```
 
-Hold the Right Option key, speak, and release; the transcript is inserted into the active app. To choose another trigger, open **Settings → General → Recording shortcut** and record a modifier chord or F13–F24. Right Option remains the default.
+Hold the Right Option key, speak, and release; the transcript is inserted into the active app. To choose another trigger, open **Settings → General → Recording shortcut** and record a modifier chord or F1–F24. Right Option remains the default.
 
 ## Open source and model flexibility
 
