@@ -202,19 +202,19 @@ final class HotKeyMonitorTests: XCTestCase {
         XCTAssertEqual(stops, 1)
     }
 
-    func testUnmodifiedF13WorksAsHoldAndTapShortcut() throws {
+    func testUnmodifiedF12WorksAsHoldAndTapShortcut() throws {
         let shortcut = TriggerShortcut(
-            keyCode: 105,
+            keyCode: 111,
             modifiers: [],
-            key: .function(number: 13)
+            key: .function(number: 12)
         )
         let hold = HotKeyMonitor(shortcut: shortcut, mode: .hold)
         var holdStarts = 0
         var holdStops = 0
         hold.onStart = { holdStarts += 1; return true }
         hold.onStop = { holdStops += 1 }
-        hold.handle(try primaryEvent(type: .keyDown, modifiers: [], keyCode: 105))
-        hold.handle(try primaryEvent(type: .keyUp, modifiers: [], keyCode: 105))
+        hold.handle(try primaryEvent(type: .keyDown, modifiers: [], keyCode: 111))
+        hold.handle(try primaryEvent(type: .keyUp, modifiers: [], keyCode: 111))
         XCTAssertEqual(holdStarts, 1)
         XCTAssertEqual(holdStops, 1)
 
@@ -223,9 +223,9 @@ final class HotKeyMonitorTests: XCTestCase {
         var tapStops = 0
         tap.onStart = { tapStarts += 1; return true }
         tap.onStop = { tapStops += 1 }
-        tap.handle(try primaryEvent(type: .keyDown, modifiers: [], keyCode: 105))
-        tap.handle(try primaryEvent(type: .keyUp, modifiers: [], keyCode: 105))
-        tap.handle(try primaryEvent(type: .keyDown, modifiers: [], keyCode: 105))
+        tap.handle(try primaryEvent(type: .keyDown, modifiers: [], keyCode: 111))
+        tap.handle(try primaryEvent(type: .keyUp, modifiers: [], keyCode: 111))
+        tap.handle(try primaryEvent(type: .keyDown, modifiers: [], keyCode: 111))
         XCTAssertEqual(tapStarts, 1)
         XCTAssertEqual(tapStops, 1)
     }

@@ -60,7 +60,7 @@ final class TriggerShortcutTests: XCTestCase {
     }
 
     func testFunctionKeysFormatAndValidate() throws {
-        for number in [13, 14, 18, 20, 21, 24] {
+        for number in 1...24 {
             let shortcut = TriggerShortcut(
                 keyCode: UInt16(100 + number),
                 modifiers: [],
@@ -90,19 +90,11 @@ final class TriggerShortcutTests: XCTestCase {
             modifiers: [],
             key: .named(.space)
         )
-        let f12 = TriggerShortcut(
-            keyCode: 111,
-            modifiers: [],
-            key: .function(number: 12)
-        )
 
         XCTAssertThrowsError(try TriggerShortcut.validate(letter)) { error in
             XCTAssertEqual(error as? TriggerShortcutValidationError, .ordinaryKeyRequiresModifier)
         }
         XCTAssertThrowsError(try TriggerShortcut.validate(space)) { error in
-            XCTAssertEqual(error as? TriggerShortcutValidationError, .ordinaryKeyRequiresModifier)
-        }
-        XCTAssertThrowsError(try TriggerShortcut.validate(f12)) { error in
             XCTAssertEqual(error as? TriggerShortcutValidationError, .ordinaryKeyRequiresModifier)
         }
     }
@@ -161,8 +153,11 @@ final class TriggerShortcutTests: XCTestCase {
         XCTAssertNoThrow(try TriggerShortcut.validate(shortcut))
     }
 
-    func testHighFunctionKeysKeepTheirSemanticNumbers() throws {
+    func testStandaloneFunctionEventsKeepTheirSemanticNumbers() throws {
         let cases: [(NSEvent.SpecialKey, Int, UInt16)] = [
+            (.f1, 1, 122), (.f2, 2, 120), (.f3, 3, 99), (.f4, 4, 118),
+            (.f5, 5, 96), (.f6, 6, 97), (.f7, 7, 98), (.f8, 8, 100),
+            (.f9, 9, 101), (.f10, 10, 109), (.f11, 11, 103), (.f12, 12, 111),
             (.f13, 13, 105),
             (.f14, 14, 107),
             (.f18, 18, 79),
@@ -188,6 +183,7 @@ final class TriggerShortcutTests: XCTestCase {
             let shortcut = try TriggerShortcut.candidate(from: event)
             XCTAssertEqual(shortcut.key, .function(number: number))
             XCTAssertEqual(shortcut.keyCode, keyCode)
+            XCTAssertTrue(shortcut.modifiers.isEmpty)
             XCTAssertEqual(shortcut.compactDisplay, "F\(number)")
         }
     }

@@ -48,13 +48,13 @@ final class TriggerShortcutSettingsTests: XCTestCase {
         Settings(defaults: defaults).triggerShortcut = chord
         XCTAssertEqual(Settings(defaults: defaults).triggerShortcut, chord)
 
-        let f13 = TriggerShortcut(
-            keyCode: 105,
+        let f1 = TriggerShortcut(
+            keyCode: 122,
             modifiers: [],
-            key: .function(number: 13)
+            key: .function(number: 1)
         )
-        Settings(defaults: defaults).triggerShortcut = f13
-        XCTAssertEqual(Settings(defaults: defaults).triggerShortcut, f13)
+        Settings(defaults: defaults).triggerShortcut = f1
+        XCTAssertEqual(Settings(defaults: defaults).triggerShortcut, f1)
     }
 
     func testCorruptVersionedShortcutFallsBackToValidLegacyShortcut() {
