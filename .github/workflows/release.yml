@@ -1,0 +1,220 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable tag to release, for example v1.0.7
+        required: true
+        type: string
+      build_number:
+        description: Positive CFBundleVersion build number for the app
+        required: true
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # build.sh links against the installed SDK while deploying to macOS 14,
+    # so the image must ship an Xcode with the macOS 26 SDK or later.
+    runs-on: xcode-27
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+      BUILD_NUMBER_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.build_number || vars.BUILD_NUMBER }}
+      # Immutable speech-engine pins from RELEASING.md. App releases reuse the
+      # runtime 1.0.0 archive checked in at the repository root and must never
+      # rebuild it. When the runtime version changes, update these values, the
+      # checked-in archive, and RELEASING.md together.
+      RUNTIME_VERSION: '1.0.0'
+      RUNTIME_URL: https://github.com/Leo6Leo/whispr-stream/releases/download/v1.0.0/WhisprStream-runtime-1.0.0-arm64.zip
+      RUNTIME_SHA256: b155e21c0bad58d9566430205d0226d7e9066f7b7b7886c7107a53e5a33e221f
+      RUNTIME_CONTENT_SHA256: 747eba6e37c2997070ae995c0ca64c116b01071f4f086ccfecf27073a166e0f8
+      RUNTIME_ARCHIVE_BYTES: '78119418'
+      RUNTIME_INSTALLED_BYTES: '248872960'
+      SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY || 'WhisprStream Self-Signed' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolve release version
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "error: expected a stable tag such as v1.0.7, got '$TAG'" >&2
+            exit 1
+          fi
+          VERSION="${BASH_REMATCH[1]}"
+          if [[ ! "$BUILD_NUMBER_INPUT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "error: expected a positive build number, got '$BUILD_NUMBER_INPUT'." >&2
+            echo "       tag builds read the BUILD_NUMBER repository variable;" >&2
+            echo "       set it under Settings → Secrets and variables → Actions" >&2
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$BUILD_NUMBER_INPUT" >> "$GITHUB_ENV"
+
+      - name: Install ripgrep
+        run: |
+          set -euo pipefail
+          command -v rg >/dev/null 2>&1 || brew install ripgrep
+
+      - name: Run product packaging checks
+        run: python3 -m unittest discover -s tests -p 'test_dictation_product_packaging.py'
+
+      - name: Import signing certificate
+        env:
+          CODESIGN_P12: ${{ secrets.CODESIGN_P12 }}
+          CODESIGN_P12_PASSWORD: ${{ secrets.CODESIGN_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CODESIGN_P12" ]; then
+            echo "error: the CODESIGN_P12 secret (base64 PKCS#12 export of the certificate pinned in WhisprStream/release-signing-certificate-sha1.txt) is required" >&2
+            exit 1
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          security create-keychain -p "" "$KEYCHAIN_PATH"
+          security set-keychain-settings "$KEYCHAIN_PATH"
+          security unlock-keychain -p "" "$KEYCHAIN_PATH"
+          echo "$CODESIGN_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN_PATH" -P "$CODESIGN_P12_PASSWORD" -T /usr/bin/codesign -A
+          security set-key-partition-list -S apple-tool:,apple: -k "" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          # The update signer stores its Ed25519 key as a Keychain item in the
+          # default keychain; route that into the temporary build keychain.
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          rm "$RUNNER_TEMP/cert.p12"
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+
+      - name: Verify the checked-in runtime archive
+        run: |
+          set -euo pipefail
+          RUNTIME_ZIP="WhisprStream-runtime-$RUNTIME_VERSION-arm64.zip"
+          ACTUAL_SHA256="$(shasum -a 256 "$RUNTIME_ZIP" | awk '{print $1}')"
+          ACTUAL_BYTES="$(stat -f%z "$RUNTIME_ZIP")"
+          if [ "$ACTUAL_SHA256" != "$RUNTIME_SHA256" ] || [ "$ACTUAL_BYTES" != "$RUNTIME_ARCHIVE_BYTES" ]; then
+            echo "error: $RUNTIME_ZIP does not match the pinned runtime metadata" >&2
+            echo "       sha256: $ACTUAL_SHA256 (pinned $RUNTIME_SHA256)" >&2
+            echo "       bytes:  $ACTUAL_BYTES (pinned $RUNTIME_ARCHIVE_BYTES)" >&2
+            exit 1
+          fi
+          echo "RUNTIME_ZIP=$RUNTIME_ZIP" >> "$GITHUB_ENV"
+
+      - name: Build the app
+        run: |
+          set -euo pipefail
+          RELEASE=1 VERSION="$VERSION" BUILD_NUMBER="$BUILD_NUMBER" \
+            ENABLE_OPTIONAL_MODELS=0 \
+            BUNDLE_IDENTIFIER="com.leoleo.whisprstream" \
+            SIGNING_IDENTITY="$SIGNING_IDENTITY" \
+            RUNTIME_VERSION="$RUNTIME_VERSION" \
+            RUNTIME_URL="$RUNTIME_URL" \
+            RUNTIME_SHA256="$RUNTIME_SHA256" \
+            RUNTIME_CONTENT_SHA256="$RUNTIME_CONTENT_SHA256" \
+            RUNTIME_ARCHIVE_BYTES="$RUNTIME_ARCHIVE_BYTES" \
+            RUNTIME_INSTALLED_BYTES="$RUNTIME_INSTALLED_BYTES" \
+            WhisprStream/build.sh
+
+      - name: Archive and sign the update signature
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          ditto -c -k --sequesterRsrc --keepParent \
+            WhisprStream.app WhisprStream-macos-arm64.zip
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "error: the UPDATE_SIGNING_KEY secret (base64 Ed25519 private key produced by 'WhisprStreamUpdateSigner export') is required" >&2
+            exit 1
+          fi
+          SIGNER="WhisprStream/.build/release/WhisprStreamUpdateSigner"
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update-signing-key.txt"
+          "$SIGNER" import "$RUNNER_TEMP/update-signing-key.txt"
+          rm "$RUNNER_TEMP/update-signing-key.txt"
+          "$SIGNER" sign \
+            WhisprStream-macos-arm64.zip WhisprStream-macos-arm64.zip.ed25519
+
+      - name: Write SHA256SUMS and validate the release
+        run: |
+          set -euo pipefail
+          shasum -a 256 WhisprStream-macos-arm64.zip \
+            WhisprStream-macos-arm64.zip.ed25519 \
+            "$RUNTIME_ZIP" > SHA256SUMS
+          WhisprStream/validate-release.sh WhisprStream-macos-arm64.zip \
+            "$RUNTIME_ZIP" SHA256SUMS \
+            WhisprStream-macos-arm64.zip.ed25519 "$VERSION" "$BUILD_NUMBER"
+
+      - name: Clean up keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/update-signing-key.txt"
+
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            WhisprStream-macos-arm64.zip
+            WhisprStream-runtime-${{ env.RUNTIME_VERSION }}-arm64.zip
+
+      - name: Generate release notes
+        run: |
+          set -euo pipefail
+          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || git rev-list --max-parents=0 HEAD)
+          {
+            echo "## Changes"
+            git log --format="- %h %s" "${PREV_TAG}..HEAD" --invert-grep --grep="chore: update Homebrew Cask"
+            echo
+            echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${TAG}"
+            echo
+            echo "## Install or update"
+            echo
+            echo "Download **WhisprStream-macos-arm64.zip**, extract it, and move WhisprStream to Applications. Existing users can use **Install and Relaunch** in the app, or replace the app manually. Your engine, model cache, settings, vocabulary, and shortcuts are retained."
+            echo
+            echo "Requires **macOS 14 or later on Apple silicon**. WhisprStream is self-signed and not notarized. If macOS blocks first launch, use **System Settings → Privacy & Security → Open Anyway**."
+          } > notes.md
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Release $TAG already exists; refreshing its assets and notes"
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+              WhisprStream-macos-arm64.zip \
+              WhisprStream-macos-arm64.zip.ed25519 \
+              "$RUNTIME_ZIP" SHA256SUMS
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+            exit 0
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft \
+            --title "$TAG" --notes-file notes.md \
+            WhisprStream-macos-arm64.zip \
+            WhisprStream-macos-arm64.zip.ed25519 \
+            "$RUNTIME_ZIP" SHA256SUMS
+
+      - name: Verify the uploaded assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERIFY_DIR="$RUNNER_TEMP/verify-assets"
+          mkdir -p "$VERIFY_DIR"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$VERIFY_DIR" \
+            --pattern "WhisprStream-macos-arm64.zip" \
+            --pattern "WhisprStream-macos-arm64.zip.ed25519" \
+            --pattern "$RUNTIME_ZIP"
+          grep -v '  SHA256SUMS$' SHA256SUMS > "$VERIFY_DIR/SHA256SUMS"
+          (cd "$VERIFY_DIR" && shasum -a 256 -c SHA256SUMS)

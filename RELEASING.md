@@ -405,6 +405,42 @@ work when describing the Homebrew release setup.
 
 In Settings → About, confirm that the update checker accepts exact stable semantic versions such as `v1.0.2`, ignores drafts and prereleases, rejects missing, oversized, duplicate, or incorrectly signed assets, and offers **Install and Relaunch** only after discovering both exact update assets. Test a valid signed update end to end from a writable copy in Applications, including relaunch after a quarantined download, plus tampered-signature and read-only-location failures. Quarantine is cleared only from a replacement that has passed the pinned Ed25519 signature and bundle checks. The manual GitHub button must remain available as recovery.
 
+## Automated CI release
+
+`.github/workflows/release.yml` turns a pushed `vX.Y.Z` tag into a **draft**
+GitHub Release. It runs the product packaging checks, imports the pinned
+release-signing certificate and the Ed25519 update-signing key from Actions
+secrets, builds the app with the exact `RELEASE=1` command from section 2 using
+the runtime pins in its `env` block, archives and update-signs the ZIP, writes
+`SHA256SUMS`, and runs `WhisprStream/validate-release.sh`. On success it
+uploads the four artifacts from section 4 to a draft release, attests build
+provenance, and downloads the assets back to verify their checksums. A release
+can be retried on an existing tag through the workflow_dispatch inputs, which
+refresh the assets of an existing draft.
+
+The workflow deliberately stops at a draft: the clean-Mac qualification in
+section 4 remains a manual gate before publishing. Publishing the draft then
+triggers `.github/workflows/sync-homebrew-cask.yml`.
+
+Required configuration under Settings → Secrets and variables → Actions:
+
+- `CODESIGN_P12` — base64 PKCS#12 export of the certificate whose SHA-1 is
+  pinned in `WhisprStream/release-signing-certificate-sha1.txt`.
+- `CODESIGN_P12_PASSWORD` — that export's password.
+- `UPDATE_SIGNING_KEY` — the base64 Ed25519 private key produced by
+  `WhisprStreamUpdateSigner export` (the same backup file contents; never
+  commit it).
+- `SIGNING_IDENTITY` (optional) — overrides the default
+  `WhisprStream Self-Signed` codesign identity name.
+- Repository variable `BUILD_NUMBER` — the `CFBundleVersion` used for tag
+  builds; increment it before tagging whenever a candidate build number has
+  already been distributed.
+
+The runtime pins live in the workflow's `env` block and intentionally reuse the
+immutable `WhisprStream-runtime-1.0.0-arm64.zip` archive checked in at the
+repository root. When the runtime version changes, update the workflow values,
+the checked-in archive, and section 2 together.
+
 ## Local developer test mode
 
 Local builds can use the prepared venv. To exercise the first-run UI without touching real runtime, model, preference, or permission files:
