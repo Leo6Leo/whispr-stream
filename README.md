@@ -50,6 +50,10 @@ self-signed and not notarized by Apple.
 
 The native app, speech engine, and model are separate. The engine and model are downloaded only when needed, remain on your Mac, and survive normal app updates. The direct-download path requires no Python, Homebrew, pip, Xcode, Terminal, account, or audio upload. See the full [installation and recovery guide](INSTALL.md).
 
+### Choosing microphones
+
+By default WhisprStream listens to the Mac's default input. To use particular microphones instead, rank them in **Settings → General → Microphone priority**. Each dictation uses the highest one that is connected, so a desk microphone can take over at home and the built-in one on the go, without waking a Bluetooth headset. Unplugged microphones keep their place, and the system default is used when none are connected.
+
 ### Transcribing system audio
 
 WhisprStream can transcribe what your Mac is playing — a video, a call, a podcast — instead of your microphone. Choose **Settings → General → Audio source → System audio**, or press **⌥S** during a live dictation to switch between the microphone and system audio without restarting. While system audio is the source, the live preview turns a soft rainbow so you always know which one is being heard. macOS routes system audio through the **Screen & System Audio Recording** permission; WhisprStream registers only an audio output and keeps no screen image. Audio is still transcribed on this Mac.

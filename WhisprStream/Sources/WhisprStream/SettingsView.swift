@@ -311,6 +311,8 @@ private struct GeneralTab: View {
 
             AudioSourceSection(settings: settings)
 
+            MicrophonePrioritySection(settings: settings)
+
             Section("Output") {
                 Toggle(isOn: $settings.autoInsert) {
                     Text("Insert at cursor")

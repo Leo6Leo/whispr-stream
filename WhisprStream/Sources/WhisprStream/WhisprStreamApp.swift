@@ -921,7 +921,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `onFailure`, so the HUD is never blocked behind device setup.
     private func startCapture() {
         switch settings.audioSource {
-        case .microphone: capture.start()
+        case .microphone: capture.start(rankedUIDs: settings.microphonePriority.map(\.uid))
         case .systemAudio: systemCapture.start()
         }
         sourceToggleTap.setEnabled(true)
@@ -971,7 +971,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             systemCapture.start()
         case .microphone:
             systemCapture.stop()
-            capture.start()
+            capture.start(rankedUIDs: settings.microphonePriority.map(\.uid))
         }
     }
 

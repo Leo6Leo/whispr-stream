@@ -2,7 +2,8 @@ import AudioToolbox
 import CoreAudio
 import Foundation
 
-/// Captures the default input and delivers mono 16 kHz Int16 buffers.
+/// Captures the preferred microphone, or the default input when none is
+/// connected, and delivers mono 16 kHz Int16 buffers.
 ///
 /// Built on AudioQueue rather than AVAudioEngine. With AirPods as the input,
 /// `AVAudioEngine.inputNode` blocks for ~3.4 s negotiating a Bluetooth format
@@ -42,12 +43,11 @@ final class AudioCapture {
     private var queue: AudioQueueRef?
     private var isCapturing = false
     private var recoveryWork: DispatchWorkItem?
-    private var defaultInputAddress = AudioObjectPropertyAddress(
-        mSelector: kAudioHardwarePropertyDefaultInputDevice,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain
-    )
-    private var defaultInputListener: AudioObjectPropertyListenerBlock?
+    /// Ranked device UIDs for the current dictation, best first.
+    private var rankedUIDs: [String] = []
+    /// The ranked device being captured; nil while following the default input.
+    private var activeUID: String?
+    private var observers: [AudioSystemObserver] = []
 
     /// Called on an audio thread with converted PCM and a 0...1 level estimate.
     var onBuffer: ((Data, Float) -> Void)?
@@ -58,27 +58,17 @@ final class AudioCapture {
     init() {
         // An AudioQueue stays bound to the device it was created on, so a new
         // default input (AirPods connecting or leaving) needs a new queue.
-        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            self?.handleDefaultInputChange()
-        }
-        defaultInputListener = listener
-        AudioObjectAddPropertyListenerBlock(
-            AudioObjectID(kAudioObjectSystemObject),
-            &defaultInputAddress,
-            controlQueue,
-            listener
-        )
+        observers = [
+            AudioSystemObserver(
+                kAudioHardwarePropertyDefaultInputDevice, queue: controlQueue
+            ) { [weak self] in self?.handleDefaultInputChange() },
+            AudioSystemObserver(
+                kAudioHardwarePropertyDevices, queue: controlQueue
+            ) { [weak self] in self?.handleDeviceListChange() },
+        ]
     }
 
     deinit {
-        if let defaultInputListener {
-            AudioObjectRemovePropertyListenerBlock(
-                AudioObjectID(kAudioObjectSystemObject),
-                &defaultInputAddress,
-                controlQueue,
-                defaultInputListener
-            )
-        }
         recoveryWork?.cancel()
         if let queue {
             AudioQueueStop(queue, true)
@@ -86,12 +76,14 @@ final class AudioCapture {
         }
     }
 
+    /// Uses the first of `rankedUIDs` that is connected, else the default input.
     /// Returns immediately; failures arrive through `onFailure`.
-    func start() {
+    func start(rankedUIDs: [String] = []) {
         let requestedAt = Date()
         controlQueue.async { [self] in
             recoveryWork?.cancel()
             isCapturing = true
+            self.rankedUIDs = rankedUIDs
             do {
                 try startFreshQueue()
                 let waited = Date().timeIntervalSince(requestedAt)
@@ -116,9 +108,28 @@ final class AudioCapture {
         }
     }
 
+    /// Tries each candidate in turn, so a connected microphone that refuses to
+    /// start does not cost the dictation.
     private func startFreshQueue() throws {
         stopCurrentQueue()
+        let candidates = MicrophonePriority.candidates(
+            ranked: rankedUIDs,
+            connected: rankedUIDs.isEmpty ? [] : MicrophoneDevices.connected().map(\.uid)
+        )
+        for uid in candidates {
+            do {
+                try startQueue(on: uid)
+                activeUID = uid
+                return
+            } catch {
+                guard uid != nil else { throw error }
+                Log.write("preferred microphone failed, trying the next: \(error.localizedDescription)")
+            }
+        }
+    }
 
+    /// Passing nil binds the queue to the default input.
+    private func startQueue(on uid: String?) throws {
         var format = Self.format
         var created: AudioQueueRef?
         var status = AudioQueueNewInputWithDispatchQueue(
@@ -132,6 +143,23 @@ final class AudioCapture {
         }
         guard status == noErr, let created else {
             throw CaptureError.queueFailed("create", status)
+        }
+        if let uid {
+            // Set before the queue starts, so the default input is never
+            // opened: opening a Bluetooth one switches it to its call profile.
+            var device = uid as CFString
+            status = withUnsafePointer(to: &device) {
+                AudioQueueSetProperty(
+                    created,
+                    kAudioQueueProperty_CurrentDevice,
+                    $0,
+                    UInt32(MemoryLayout<CFString>.size)
+                )
+            }
+            guard status == noErr else {
+                AudioQueueDispose(created, true)
+                throw CaptureError.queueFailed("select a device for", status)
+            }
         }
         for _ in 0..<Self.bufferCount {
             var buffer: AudioQueueBufferRef?
@@ -163,8 +191,21 @@ final class AudioCapture {
     }
 
     private func handleDefaultInputChange() {
-        guard isCapturing else { return }
+        // A ranked microphone stays in use whatever the default becomes.
+        guard isCapturing, activeUID == nil else { return }
         Log.write("default audio input changed; rebuilding capture queue")
+        stopCurrentQueue()
+        scheduleRecovery(attempt: 1)
+    }
+
+    /// Moves on when the ranked microphone in use disconnects. One that
+    /// connects mid-dictation waits for the next, so no words are lost.
+    private func handleDeviceListChange() {
+        guard isCapturing, let activeUID,
+              !MicrophoneDevices.connected().contains(where: { $0.uid == activeUID })
+        else { return }
+        Log.write("preferred microphone disconnected; rebuilding capture queue")
+        self.activeUID = nil
         stopCurrentQueue()
         scheduleRecovery(attempt: 1)
     }
