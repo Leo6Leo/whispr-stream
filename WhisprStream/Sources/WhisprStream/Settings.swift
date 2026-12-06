@@ -258,6 +258,33 @@ final class Settings: ObservableObject {
         didSet { defaults.set(audioSource.rawValue, forKey: Keys.audioSource) }
     }
 
+    /// Microphones in order of preference. Empty follows the system default.
+    /// Disconnected ones keep their place.
+    @Published private(set) var microphonePriority: [Microphone] {
+        didSet {
+            guard let data = try? JSONEncoder().encode(microphonePriority) else {
+                Log.write("microphone priority save failed")
+                return
+            }
+            defaults.set(data, forKey: Keys.microphonePriority)
+        }
+    }
+
+    func addMicrophone(_ microphone: Microphone) {
+        guard !microphonePriority.contains(where: { $0.uid == microphone.uid }) else { return }
+        microphonePriority.append(microphone)
+    }
+
+    func removeMicrophone(uid: String) {
+        microphonePriority.removeAll { $0.uid == uid }
+    }
+
+    func moveMicrophone(uid: String, by offset: Int) {
+        guard let index = microphonePriority.firstIndex(where: { $0.uid == uid }),
+              microphonePriority.indices.contains(index + offset) else { return }
+        microphonePriority.swapAt(index, index + offset)
+    }
+
     @Published var playSound: Bool {
         didSet { defaults.set(playSound, forKey: Keys.playSound) }
     }
@@ -558,6 +585,7 @@ final class Settings: ObservableObject {
         static let shortUtteranceLanguage = "shortUtteranceLanguage"
         static let playSound = "playSound"
         static let audioSource = "audioSource"
+        static let microphonePriority = "microphonePriority.v1"
         static let insertSound = "insertSound"   // pre-pairs; read once to migrate
         static let soundTheme = "soundTheme"
         static let contextTerms = "contextTerms"
@@ -611,6 +639,8 @@ final class Settings: ObservableObject {
         )
         audioSource = AudioSource(rawValue: defaults.string(forKey: Keys.audioSource) ?? "")
             ?? .microphone
+        microphonePriority = defaults.data(forKey: Keys.microphonePriority)
+            .flatMap { try? JSONDecoder().decode([Microphone].self, from: $0) } ?? []
         playSound = defaults.object(forKey: Keys.playSound) as? Bool ?? true
         launchAtLogin = defaults.object(forKey: Keys.launchAtLogin) as? Bool ?? false
         // Migration: before pairs, the choice lived in `insertSound` as a bare
