@@ -258,6 +258,52 @@ final class Settings: ObservableObject {
         didSet { defaults.set(audioSource.rawValue, forKey: Keys.audioSource) }
     }
 
+    /// Microphones in order of preference. Empty follows the system default.
+    /// Disconnected ones keep their place.
+    @Published private(set) var microphonePriority: [Microphone] {
+        didSet {
+            guard let data = try? JSONEncoder().encode(microphonePriority) else {
+                Log.write("microphone priority save failed")
+                return
+            }
+            defaults.set(data, forKey: Keys.microphonePriority)
+        }
+    }
+
+    func addMicrophone(_ microphone: Microphone) {
+        guard !microphonePriority.contains(where: { $0.uid == microphone.uid }) else { return }
+        microphonePriority.append(microphone)
+    }
+
+    func removeMicrophone(uid: String) {
+        microphonePriority.removeAll { $0.uid == uid }
+    }
+
+    func moveMicrophone(uid: String, by offset: Int) {
+        guard let index = microphonePriority.firstIndex(where: { $0.uid == uid }),
+              microphonePriority.indices.contains(index + offset) else { return }
+        microphonePriority.swapAt(index, index + offset)
+    }
+
+    /// Replaces the whole ranking, as a drag in Settings does.
+    func setMicrophonePriority(_ microphones: [Microphone]) {
+        var seen = Set<String>()
+        let unique = microphones.filter { seen.insert($0.uid).inserted }
+        guard unique != microphonePriority else { return }
+        microphonePriority = unique
+    }
+
+    /// Takes on the current names of ranked microphones, so a renamed device
+    /// keeps its place. A name equal to the UID means Core Audio could not read
+    /// the real one, so the stored name stays.
+    func updateMicrophoneNames(from connected: [Microphone]) {
+        let updated = microphonePriority.map { stored in
+            connected.first { $0.uid == stored.uid && $0.name != $0.uid } ?? stored
+        }
+        guard updated != microphonePriority else { return }
+        microphonePriority = updated
+    }
+
     @Published var playSound: Bool {
         didSet { defaults.set(playSound, forKey: Keys.playSound) }
     }
@@ -558,6 +604,7 @@ final class Settings: ObservableObject {
         static let shortUtteranceLanguage = "shortUtteranceLanguage"
         static let playSound = "playSound"
         static let audioSource = "audioSource"
+        static let microphonePriority = "microphonePriority.v1"
         static let insertSound = "insertSound"   // pre-pairs; read once to migrate
         static let soundTheme = "soundTheme"
         static let contextTerms = "contextTerms"
@@ -611,6 +658,16 @@ final class Settings: ObservableObject {
         )
         audioSource = AudioSource(rawValue: defaults.string(forKey: Keys.audioSource) ?? "")
             ?? .microphone
+        if let data = defaults.data(forKey: Keys.microphonePriority) {
+            do {
+                microphonePriority = try JSONDecoder().decode([Microphone].self, from: data)
+            } catch {
+                Log.write("microphone priority load failed; starting empty")
+                microphonePriority = []
+            }
+        } else {
+            microphonePriority = []
+        }
         playSound = defaults.object(forKey: Keys.playSound) as? Bool ?? true
         launchAtLogin = defaults.object(forKey: Keys.launchAtLogin) as? Bool ?? false
         // Migration: before pairs, the choice lived in `insertSound` as a bare
