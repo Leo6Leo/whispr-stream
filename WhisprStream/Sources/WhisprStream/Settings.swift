@@ -285,6 +285,25 @@ final class Settings: ObservableObject {
         microphonePriority.swapAt(index, index + offset)
     }
 
+    /// Replaces the whole ranking, as a drag in Settings does.
+    func setMicrophonePriority(_ microphones: [Microphone]) {
+        var seen = Set<String>()
+        let unique = microphones.filter { seen.insert($0.uid).inserted }
+        guard unique != microphonePriority else { return }
+        microphonePriority = unique
+    }
+
+    /// Takes on the current names of ranked microphones, so a renamed device
+    /// keeps its place. A name equal to the UID means Core Audio could not read
+    /// the real one, so the stored name stays.
+    func updateMicrophoneNames(from connected: [Microphone]) {
+        let updated = microphonePriority.map { stored in
+            connected.first { $0.uid == stored.uid && $0.name != $0.uid } ?? stored
+        }
+        guard updated != microphonePriority else { return }
+        microphonePriority = updated
+    }
+
     @Published var playSound: Bool {
         didSet { defaults.set(playSound, forKey: Keys.playSound) }
     }
@@ -639,8 +658,16 @@ final class Settings: ObservableObject {
         )
         audioSource = AudioSource(rawValue: defaults.string(forKey: Keys.audioSource) ?? "")
             ?? .microphone
-        microphonePriority = defaults.data(forKey: Keys.microphonePriority)
-            .flatMap { try? JSONDecoder().decode([Microphone].self, from: $0) } ?? []
+        if let data = defaults.data(forKey: Keys.microphonePriority) {
+            do {
+                microphonePriority = try JSONDecoder().decode([Microphone].self, from: data)
+            } catch {
+                Log.write("microphone priority load failed; starting empty")
+                microphonePriority = []
+            }
+        } else {
+            microphonePriority = []
+        }
         playSound = defaults.object(forKey: Keys.playSound) as? Bool ?? true
         launchAtLogin = defaults.object(forKey: Keys.launchAtLogin) as? Bool ?? false
         // Migration: before pairs, the choice lived in `insertSound` as a bare

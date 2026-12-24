@@ -47,6 +47,8 @@ final class AudioCapture {
     private var rankedUIDs: [String] = []
     /// The ranked device being captured; nil while following the default input.
     private var activeUID: String?
+    /// What `activeUID` referred to when its queue started.
+    private var activeDevice: AudioDeviceID?
     private var observers: [AudioSystemObserver] = []
 
     /// Called on an audio thread with converted PCM and a 0...1 level estimate.
@@ -118,8 +120,12 @@ final class AudioCapture {
         )
         for uid in candidates {
             do {
+                // Looked up before the queue binds, so a reconnect in between
+                // shows as a change rather than going unnoticed.
+                let device = uid.flatMap(MicrophoneDevices.deviceID(forUID:))
                 try startQueue(on: uid)
                 activeUID = uid
+                activeDevice = device
                 return
             } catch {
                 guard uid != nil else { throw error }
@@ -198,14 +204,16 @@ final class AudioCapture {
         scheduleRecovery(attempt: 1)
     }
 
-    /// Moves on when the ranked microphone in use disconnects. One that
-    /// connects mid-dictation waits for the next, so no words are lost.
+    /// Moves on when the ranked microphone in use disconnects, even if it is
+    /// already back: the queue stays bound to the device that left. Another one
+    /// that connects mid-dictation waits for the next, so no words are lost.
     private func handleDeviceListChange() {
-        guard isCapturing, let activeUID,
-              !MicrophoneDevices.connected().contains(where: { $0.uid == activeUID })
-        else { return }
+        guard isCapturing, let activeUID else { return }
+        let device = MicrophoneDevices.deviceID(forUID: activeUID)
+        guard device == nil || device != activeDevice else { return }
         Log.write("preferred microphone disconnected; rebuilding capture queue")
         self.activeUID = nil
+        activeDevice = nil
         stopCurrentQueue()
         scheduleRecovery(attempt: 1)
     }

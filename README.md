@@ -52,7 +52,7 @@ The native app, speech engine, and model are separate. The engine and model are 
 
 ### Choosing microphones
 
-By default WhisprStream listens to the Mac's default input. To use particular microphones instead, rank them in **Settings → General → Microphone priority**. Each dictation uses the highest one that is connected, so a desk microphone can take over at home and the built-in one on the go, without waking a Bluetooth headset. Unplugged microphones keep their place, and the system default is used when none are connected.
+By default WhisprStream listens to the Mac's default input. To prefer particular microphones, open **Settings → General → Microphone priority**, which lists every microphone the Mac offers, and drag them above **System default**. Each dictation uses the first one in the list that is connected, so a desk microphone can take over at home and the built-in one on the go, without waking a Bluetooth headset. Unplugged microphones keep their place, and the system default is used when none above it are connected.
 
 ### Transcribing system audio
 
