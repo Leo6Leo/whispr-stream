@@ -41,7 +41,7 @@ The Settings and onboarding recorder uses a local first-responder AppKit view.
 While it is active, HotKeyMonitor removes both its global and local event
 monitors, so recording or saving a new shortcut cannot start dictation. The
 monitor listens to .flagsChanged for legacy modifier-only shortcuts and to
-.keyDown/.keyUp for chords and F13–F24. Chord matching compares only the
+.keyDown/.keyUp for chords and F1–F24. Chord matching compares only the
 four logical modifiers exactly; hold mode also stops if a required modifier
 is released before the primary key.
 
